@@ -74,19 +74,23 @@ the user lands on the homepage without a session.
 
 ## 4. Apply the database migration
 
-The migration is `supabase/migrations/20261128000000_create_profiles.sql`. It
-creates `public.profiles`, enables RLS, grants only the access the app needs, and
-installs the signup and `updated_at` triggers.
+Two migrations must be applied:
+
+1. `supabase/migrations/20261128000000_create_profiles.sql` — Milestone 1
+   (`public.profiles`, RLS, signup trigger)
+2. `supabase/migrations/20261128000001_add_candidate_and_organization_identity.sql`
+   — Milestone 2 (candidate profiles, skills, experience, education, projects,
+   organizations, organization members, RLS policies, `create_organization` RPC)
 
 ### Option A — Dashboard SQL editor (simplest)
 
 1. Open **SQL Editor → New query**.
-2. Paste the entire contents of the migration file.
-3. Run it.
+2. Paste the contents of migration 1, then run it.
+3. Paste the contents of migration 2, then run it.
 
-The script is idempotent: it uses `create table if not exists`,
-`create or replace function`, and `drop … if exists` before creating policies and
-triggers, so re-running it is safe.
+Both scripts are idempotent: they use `create table if not exists`,
+`create or replace function`, and `drop … if exists` before creating policies
+and triggers, so re-running them is safe.
 
 ### Option B — Supabase CLI
 
@@ -96,7 +100,8 @@ npx supabase link --project-ref <your-project-ref>
 npx supabase db push
 ```
 
-The project ref is the subdomain of your project URL.
+The project ref is the subdomain of your project URL. The linked project must
+be `shortlist-dev` (ouptyarlezmfdtfrqmwq), not `jobfit-ai`.
 
 ### Verify
 
@@ -108,8 +113,12 @@ from pg_tables
 where schemaname = 'public';
 ```
 
-`profiles` should show `rowsecurity = true`. Policies should list
-`profiles_select_own` and `profiles_update_own`.
+Expected tables: `profiles`, `candidate_profiles`, `candidate_skills`,
+`candidate_experiences`, `candidate_education`, `candidate_projects`,
+`organizations`, `organization_members`.
+
+All should show `rowsecurity = true`.
+
 
 ## 5. Email confirmation
 

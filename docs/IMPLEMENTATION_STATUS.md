@@ -158,3 +158,94 @@ The manual checklist for closing these gaps is in
   the setup guide.
 - `components.json` is a leftover from the shadcn initializer and does not
   exactly describe the hand-written primitives. It is unused at runtime.
+
+---
+
+## Milestone 2 — Identity and Onboarding
+Last updated: 28 November 2026
+
+### Summary
+
+| Area                        | State                              |
+| --------------------------- | ---------------------------------- |
+| Database migration          | Complete (not yet applied to remote) |
+| Candidate profiles          | Implemented                        |
+| Candidate skills            | Implemented                        |
+| Candidate experience        | Implemented                        |
+| Candidate education         | Implemented                        |
+| Candidate projects          | Implemented                        |
+| Organizations               | Implemented                        |
+| Organization members        | Implemented                        |
+| Atomic org creation RPC     | Implemented                        |
+| RLS policies                | Implemented                        |
+| Onboarding flow             | Implemented                        |
+| Candidate workspace         | Implemented                        |
+| Employer workspace          | Implemented                        |
+| Workspace selection         | Implemented                        |
+| Role-aware navigation       | Implemented                        |
+| Protected routes            | Implemented                        |
+| Lint / typecheck / build    | Passing                            |
+| Tests                       | 29 passing                         |
+| Live Supabase end-to-end    | **Not verified** — rate limit      |
+
+### What is built
+
+#### Database
+
+New migration `supabase/migrations/20261128000001_add_candidate_and_organization_identity.sql` creates:
+
+- `public.candidate_profiles` — candidate technical profile (1:1 with auth.users)
+- `public.candidate_skills` — self-reported technical skills
+- `public.candidate_experiences` — work experience records
+- `public.candidate_education` — education records
+- `public.candidate_projects` — technical project records
+- `public.organizations` — organization/company profiles
+- `public.organization_members` — membership with roles (owner, recruiter, hiring_manager)
+- `public.create_organization()` — atomic RPC for org + owner membership
+- `public.is_organization_owner()` — helper for ownership checks
+- RLS policies on all new tables
+- Constraints for enum-like values, date ordering, URL validation, etc.
+
+#### Routes
+
+| Route                          | Purpose                                          |
+| ------------------------------ | ------------------------------------------------ |
+| `/onboarding`                  | Candidate vs employer choice (auth required)     |
+| `/candidate/onboarding`        | Multi-section candidate profile creation         |
+| `/candidate/profile`           | Candidate profile display                        |
+| `/candidate/settings`          | Candidate profile settings                       |
+| `/employer/onboarding`         | Company profile creation                         |
+| `/employer/company`            | Company profile display                          |
+| `/employer/settings`           | Company profile editing (owner only)             |
+| `/workspace`                   | Workspace context selection                      |
+| `/api/auth/signout`            | Signout endpoint                                 |
+
+#### Navigation
+
+Updated `Navbar` to be session-aware, showing:
+- Log in / Get started (unauthenticated)
+- Workspace, Candidate profile, Company profile, Sign out (authenticated)
+- Role-aware links based on candidate/employer contexts
+
+### Verification performed
+
+| Check | Result |
+| ----- | ------ |
+| `npm run lint` | Pass — no warnings or errors |
+| `npm run typecheck` | Pass — no errors |
+| `npm run test` | Pass — 29 tests |
+| `npm run build` | Pass — 21 routes generated |
+
+### Not verified
+
+- **Live Supabase end-to-end.** Signup previously hit Supabase rate limits during testing. The migration has been created but not yet applied to the remote `shortlist-dev` project. RLS policies have not been tested with two real users.
+- **Remote migration application.** The migration file is ready but has not been pushed to `shortlist-dev`. Founder approval is required before applying.
+
+### Deferred to later milestones
+
+- Job posting, job discovery, public job listings.
+- Applications, resume parsing, AI matching.
+- Technical assessments, payments, subscriptions.
+- Automated recruiter invitations, advanced team management.
+- File uploads for logos/avatars.
+- Public candidate discovery (profiles remain private in this milestone).
