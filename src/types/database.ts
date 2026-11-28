@@ -104,10 +104,74 @@ export type OrganizationMember = {
   created_at: string;
 };
 
+export type JobCategory = {
+  id: string;
+  parent_id: string | null;
+  name: string;
+  slug: string;
+  description: string | null;
+  sort_order: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Job = {
+  id: string;
+  organization_id: string;
+  created_by: string;
+  category_id: string;
+  title: string;
+  slug: string;
+  summary: string | null;
+  description: string;
+  responsibilities: string[];
+  qualifications: string[];
+  employment_type: 'full_time' | 'part_time' | 'contract' | 'internship' | 'freelance';
+  workplace_type: 'remote' | 'hybrid' | 'onsite';
+  experience_level: 'fresher' | 'entry' | 'junior' | 'mid' | 'senior' | 'lead';
+  min_experience_years: number | null;
+  max_experience_years: number | null;
+  location_city: string | null;
+  location_region: string | null;
+  country_code: string | null;
+  remote_scope: 'location_specific' | 'country' | 'selected_countries' | 'worldwide' | null;
+  eligible_country_codes: string[];
+  compensation_min: number | null;
+  compensation_max: number | null;
+  compensation_currency: string | null;
+  compensation_period: 'hourly' | 'weekly' | 'monthly' | 'yearly' | 'fixed_contract' | null;
+  show_compensation: boolean;
+  openings: number;
+  application_deadline: string | null;
+  status: 'draft' | 'published' | 'paused' | 'closed' | 'archived';
+  published_at: string | null;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  search_vector: string | null;
+};
+
+export type JobSkill = {
+  id: string;
+  job_id: string;
+  skill_name: string;
+  normalized_name: string;
+  requirement_type: 'required' | 'preferred';
+  created_at: string;
+};
+
+export type SavedJob = {
+  id: string;
+  candidate_user_id: string;
+  job_id: string;
+  created_at: string;
+};
+
 /**
- * Database contract for Milestone 2.
+ * Database contract for Milestone 3.
  * Includes candidate profiles, skills, experience, education, projects,
- * organizations, and organization members.
+ * organizations, organization members, job categories, jobs, job skills, and saved jobs.
  */
 export type Database = {
   public: {
@@ -379,6 +443,191 @@ export type Database = {
           }
         ];
       };
+      job_categories: {
+        Row: JobCategory;
+        Insert: {
+          id?: string;
+          parent_id?: string | null;
+          name: string;
+          slug: string;
+          description?: string | null;
+          sort_order?: number;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          parent_id?: string | null;
+          name?: string;
+          slug?: string;
+          description?: string | null;
+          sort_order?: number;
+          is_active?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "job_categories_parent_id_fkey";
+            columns: ["parent_id"];
+            isOneToOne: false;
+            referencedRelation: "job_categories";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
+      jobs: {
+        Row: Job;
+        Insert: {
+          id?: string;
+          organization_id: string;
+          created_by: string;
+          category_id: string;
+          title: string;
+          slug: string;
+          summary?: string | null;
+          description: string;
+          responsibilities?: string[];
+          qualifications?: string[];
+          employment_type: 'full_time' | 'part_time' | 'contract' | 'internship' | 'freelance';
+          workplace_type: 'remote' | 'hybrid' | 'onsite';
+          experience_level: 'fresher' | 'entry' | 'junior' | 'mid' | 'senior' | 'lead';
+          min_experience_years?: number | null;
+          max_experience_years?: number | null;
+          location_city?: string | null;
+          location_region?: string | null;
+          country_code?: string | null;
+          remote_scope?: 'location_specific' | 'country' | 'selected_countries' | 'worldwide' | null;
+          eligible_country_codes?: string[];
+          compensation_min?: number | null;
+          compensation_max?: number | null;
+          compensation_currency?: string | null;
+          compensation_period?: 'hourly' | 'weekly' | 'monthly' | 'yearly' | 'fixed_contract' | null;
+          show_compensation?: boolean;
+          openings?: number;
+          application_deadline?: string | null;
+          status?: 'draft' | 'published' | 'paused' | 'closed' | 'archived';
+          published_at?: string | null;
+          closed_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+          search_vector?: string | null;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          created_by?: string;
+          category_id?: string;
+          title?: string;
+          slug?: string;
+          summary?: string | null;
+          description?: string;
+          responsibilities?: string[];
+          qualifications?: string[];
+          employment_type?: 'full_time' | 'part_time' | 'contract' | 'internship' | 'freelance';
+          workplace_type?: 'remote' | 'hybrid' | 'onsite';
+          experience_level?: 'fresher' | 'entry' | 'junior' | 'mid' | 'senior' | 'lead';
+          min_experience_years?: number | null;
+          max_experience_years?: number | null;
+          location_city?: string | null;
+          location_region?: string | null;
+          country_code?: string | null;
+          remote_scope?: 'location_specific' | 'country' | 'selected_countries' | 'worldwide' | null;
+          eligible_country_codes?: string[];
+          compensation_min?: number | null;
+          compensation_max?: number | null;
+          compensation_currency?: string | null;
+          compensation_period?: 'hourly' | 'weekly' | 'monthly' | 'yearly' | 'fixed_contract' | null;
+          show_compensation?: boolean;
+          openings?: number;
+          application_deadline?: string | null;
+          status?: 'draft' | 'published' | 'paused' | 'closed' | 'archived';
+          published_at?: string | null;
+          closed_at?: string | null;
+          updated_at?: string;
+          search_vector?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "jobs_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "jobs_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "jobs_category_id_fkey";
+            columns: ["category_id"];
+            isOneToOne: false;
+            referencedRelation: "job_categories";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
+      job_skills: {
+        Row: JobSkill;
+        Insert: {
+          id?: string;
+          job_id: string;
+          skill_name: string;
+          normalized_name: string;
+          requirement_type: 'required' | 'preferred';
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          job_id?: string;
+          skill_name?: string;
+          normalized_name?: string;
+          requirement_type?: 'required' | 'preferred';
+        };
+        Relationships: [
+          {
+            foreignKeyName: "job_skills_job_id_fkey";
+            columns: ["job_id"];
+            isOneToOne: false,
+            referencedRelation: "jobs",
+            referencedColumns: ["id"],
+          }
+        ];
+      };
+      saved_jobs: {
+        Row: SavedJob;
+        Insert: {
+          id?: string;
+          candidate_user_id: string;
+          job_id: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          candidate_user_id?: string;
+          job_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "saved_jobs_candidate_user_id_fkey";
+            columns: ["candidate_user_id"],
+            isOneToOne: false,
+            referencedRelation: "candidate_profiles",
+            referencedColumns: ["user_id"],
+          },
+          {
+            foreignKeyName: "saved_jobs_job_id_fkey",
+            columns: ["job_id"],
+            isOneToOne: false,
+            referencedRelation: "jobs",
+            referencedColumns: ["id"],
+          }
+        ];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -401,11 +650,51 @@ export type Database = {
         };
         Returns: boolean;
       };
+      can_manage_organization_jobs: {
+        Args: {
+          p_organization_id: string;
+        };
+        Returns: boolean;
+      };
+      publish_job: {
+        Args: {
+          p_job_id: string;
+        };
+        Returns: void;
+      };
+      pause_job: {
+        Args: {
+          p_job_id: string;
+        };
+        Returns: void;
+      };
+      close_job: {
+        Args: {
+          p_job_id: string;
+        };
+        Returns: void;
+      };
+      archive_job: {
+        Args: {
+          p_job_id: string;
+        };
+        Returns: void;
+      };
+      reopen_job: {
+        Args: {
+          p_job_id: string;
+        };
+        Returns: void;
+      };
       set_updated_at: {
         Args: Record<string, never>;
         Returns: unknown;
       };
       handle_new_user: {
+        Args: Record<string, never>;
+        Returns: unknown;
+      };
+      prevent_org_protected_column_update: {
         Args: Record<string, never>;
         Returns: unknown;
       };

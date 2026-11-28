@@ -46,6 +46,11 @@ export default function AccountPage() {
 }
 
 async function AccountContent() {
+  // Opt out of static prerendering for this user-specific content.
+  // This prevents "unstable value Date.now()" errors when cookies() is accessed.
+  const { connection } = await import("next/server");
+  await connection();
+
   if (!isSupabaseConfigured()) {
     redirect("/login");
   }

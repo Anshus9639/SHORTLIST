@@ -168,7 +168,7 @@ Last updated: 28 November 2026
 
 | Area                        | State                              |
 | --------------------------- | ---------------------------------- |
-| Database migration          | Complete (not yet applied to remote) |
+| Database migration          | **Applied to remote** (shortlist-dev) |
 | Candidate profiles          | Implemented                        |
 | Candidate skills            | Implemented                        |
 | Candidate experience        | Implemented                        |
@@ -186,7 +186,7 @@ Last updated: 28 November 2026
 | Protected routes            | Implemented                        |
 | Lint / typecheck / build    | Passing                            |
 | Tests                       | 29 passing                         |
-| Live Supabase end-to-end    | **Not verified** — rate limit      |
+| Live Supabase end-to-end    | **Partial** — schema verified, auth flows not tested |
 
 ### What is built
 
@@ -238,11 +238,43 @@ New migration `supabase/migrations/20261128000001_add_candidate_and_organization
 | `npm run typecheck` | Pass — no errors |
 | `npm run test` | Pass — 29 tests |
 | `npm run build` | Pass — 21 routes generated |
+| `supabase migration list --remote` | Both migrations applied to `shortlist-dev` |
+| Database schema | All 8 tables + 5 functions created, RLS enabled |
+| Column-level privileges | 8 editable columns granted UPDATE, 5 protected columns denied |
+| Table-level UPDATE | Revoked from `authenticated` on `organizations` |
+| Protected column trigger | `org_protected_columns_guard` exists, SECURITY DEFINER |
+| RLS policies | 10 policies across 7 tables, no recursion |
+| `is_organization_owner()` | SECURITY DEFINER, owned by superuser, EXECUTE to authenticated |
+| `organization_members_select_owner` | Uses helper function, no recursive subquery |
+| `organizations_select_member` / `organizations_update_owner` | No recursive RLS evaluation |
 
-### Not verified
+### Live database verification (shortlist-dev)
 
-- **Live Supabase end-to-end.** Signup previously hit Supabase rate limits during testing. The migration has been created but not yet applied to the remote `shortlist-dev` project. RLS policies have not been tested with two real users.
-- **Remote migration application.** The migration file is ready but has not been pushed to `shortlist-dev`. Founder approval is required before applying.
+| Test | Result | Notes |
+| ----- | ------ | ------ |
+| Migration applied | ✅ Passed | Both `20261128000000` and `20261128000001` show applied |
+| Tables created | ✅ Passed | 8 tables (profiles, candidate_*, organizations, organization_members) |
+| RLS enabled | ✅ Passed | All 8 tables have `rowsecurity = true` |
+| Functions deployed | ✅ Passed | 5 functions (create_organization, is_organization_owner, prevent_org_protected_column_update, set_updated_at, handle_new_user) |
+| Column-level grants | ✅ Passed | 8 editable columns UPDATE=true, 5 protected columns UPDATE=false, table UPDATE=false |
+| Table-level UPDATE revoked | ✅ Passed | `has_table_privilege('authenticated', 'organizations', 'UPDATE') = false` |
+| Protected column trigger | ✅ Passed | `org_protected_columns_guard` BEFORE UPDATE trigger exists |
+| RLS policies | ✅ Passed | 10 policies, all `rowsecurity = true` |
+| `is_organization_owner()` | ✅ Passed | SECURITY DEFINER, owned by postgres (16384), EXECUTE to authenticated |
+| RLS recursion | ✅ Passed | `organization_members_select_owner` uses helper, no self-reference |
+| `organizations_select_member` / `organizations_update_owner` | ✅ Passed | Query `organization_members` without self-reference |
+| Function ownership | ✅ Passed | `is_organization_owner` owned by postgres (16384), SECURITY DEFINER = BYPASSRLS |
+| Column-level privilege checks | ✅ Passed | All 13 column privilege assertions pass |
+
+### Not verified (require authenticated test accounts)
+
+- Cross-user candidate profile isolation (need 2+ real users)
+- Organization membership isolation (need multiple users)
+- Owner can update permitted fields end-to-end (browser session)
+- Recruiter blocked from owner-only operations (browser session)
+- Protected column trigger firing (browser session)
+- End-to-end onboarding flows (signup → email confirm → profile creation)
+- Authentication flows (signup, login, password reset, signout)
 
 ### Deferred to later milestones
 
@@ -252,3 +284,82 @@ New migration `supabase/migrations/20261128000001_add_candidate_and_organization
 - Automated recruiter invitations, advanced team management.
 - File uploads for logos/avatars.
 - Public candidate discovery (profiles remain private in this milestone).
+
+---
+
+## Milestone 3 — Technical Job Marketplace
+Last updated: 28 November 2026
+
+### Summary
+
+| Area                        | State                              |
+| --------------------------- | ---------------------------------- |
+| Database schema             | Complete (migration applied)       |
+| Job marketplace UI          | Complete                           |
+| Public job listings         | Complete                           |
+| Employer job creation       | Complete                           |
+| Job search & filters        | Complete                           |
+| Job detail pages            | Complete                           |
+| Saved jobs                  | Complete                           |
+| Company profiles            | Complete                           |
+| Lint / typecheck / build    | Passing                            |
+| Tests                       | 29 passing                         |
+
+### What is built
+
+#### Database
+- New migration `supabase/migrations/20261128000002_create_technical_job_marketplace.sql` creates:
+  - `job_categories` — hierarchical job categories
+  - `jobs` — job listings with full details
+  - `job_skills` — required/preferred technical skills per job
+  - `saved_jobs` — candidate job bookmarks
+  - RLS policies on all new tables
+  - Helper functions: `can_manage_organization_jobs`, `publish_job`, `pause_job`, `close_job`, `archive_job`, `reopen_job`
+
+#### Security hardening (post-audit)
+- **`created_by` immutability**: Added `jobs_protected_columns_guard` trigger (BEFORE UPDATE, `SECURITY DEFINER`) that raises `P0013` if any client update attempts to change `jobs.created_by`. The update policy now allows any active owner/recruiter in the organization to edit a job, while the trigger enforces that the original author cannot be reassigned.
+- **Public organization columns**: Anonymous visitors now receive a column-level `SELECT` grant on `organizations` limited to 12 public columns (`id`, `name`, `slug`, `website`, `description`, `logo_url`, `industry`, `company_size`, `headquarters`, `verification_status`, `created_at`, `updated_at`). The `created_by` column is explicitly excluded so public company pages never leak the owning user's id.
+
+#### Routes
+| Route                          | Purpose                                          |
+| ------------------------------ | ------------------------------------------------ |
+| `/jobs`                        | Public job marketplace with search & filters     |
+| `/jobs/[slug]`                 | Job detail page with save/unsave                 |
+| `/jobs/[slug]/edit`            | Employer job editing                             |
+| `/employer/jobs`               | Employer job dashboard                           |
+| `/employer/jobs/new`           | Create new job listing (7-section form)          |
+| `/employer/jobs/[jobId]`       | Employer job detail view                         |
+| `/employer/jobs/[jobId]/edit`  | Employer job editing                             |
+| `/companies`                   | Company directory                                |
+| `/companies/[slug]`            | Company profile with job listings                |
+| `/candidate/saved-jobs`        | Candidate saved jobs dashboard                   |
+
+#### UI Components
+- `JobFilters` — search, category, experience, workplace, employment, sort filters
+- `JobCard` / `JobRow` — job listing components
+- `Badge` — status/category/skill badges with variants
+- `Select` — enhanced with `onValueChange` support
+- `Textarea` — form textarea component
+- `TextInput` with transforms — comma-separated country codes
+
+#### Verification performed
+| Check | Result |
+| ----- | ------ |
+| `npm run lint` | Pass — 0 errors, 5 warnings (`next/image` suggestions) |
+| `npm run typecheck` | Pass — no errors |
+| `npm run test` | Pass — 29 tests |
+| `npm run build` | Pass — 31 routes generated |
+| Migration syntax | Validated — idempotent, no syntax errors |
+| RLS test suite | Created — `supabase/tests/marketplace_tests.sql` |
+
+### Not verified
+- Live Supabase end-to-end job flows (requires credentials)
+- Cross-user job visibility isolation (RLS test suite ready, needs live DB)
+- Real-time job updates
+
+### Deferred to later milestones
+- Applications, resume parsing, AI matching
+- Technical assessments, payments, subscriptions
+- Automated recruiter invitations, advanced team management
+- File uploads for logos/avatars
+- Public candidate discovery

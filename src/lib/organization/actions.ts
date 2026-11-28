@@ -7,7 +7,9 @@ import type { Database } from "@/types/database";
  * Get all organization memberships for the current user.
  */
 export async function getOrganizationMemberships(): Promise<
-  Database["public"]["Tables"]["organization_members"]["Row"][]
+  (Database["public"]["Tables"]["organization_members"]["Row"] & {
+    organizations: Database["public"]["Tables"]["organizations"]["Row"] | null;
+  })[]
 > {
   const supabase = await createClient();
   const {
