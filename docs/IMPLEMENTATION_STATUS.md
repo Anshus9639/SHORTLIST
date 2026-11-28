@@ -202,8 +202,10 @@ New migration `supabase/migrations/20261128000001_add_candidate_and_organization
 - `public.organizations` — organization/company profiles
 - `public.organization_members` — membership with roles (owner, recruiter, hiring_manager)
 - `public.create_organization()` — atomic RPC for org + owner membership
-- `public.is_organization_owner()` — helper for ownership checks
+- `public.is_organization_owner()` — `SECURITY DEFINER` helper for ownership checks (avoids RLS recursion)
+- `public.prevent_org_protected_column_update()` — trigger guard for `verification_status` and `created_by`
 - RLS policies on all new tables
+- Column-level UPDATE grants on `organizations` (table-level UPDATE revoked)
 - Constraints for enum-like values, date ordering, URL validation, etc.
 
 #### Routes
@@ -220,12 +222,13 @@ New migration `supabase/migrations/20261128000001_add_candidate_and_organization
 | `/workspace`                   | Workspace context selection                      |
 | `/api/auth/signout`            | Signout endpoint                                 |
 
-#### Navigation
+### Security hardening (post-audit)
 
-Updated `Navbar` to be session-aware, showing:
-- Log in / Get started (unauthenticated)
-- Workspace, Candidate profile, Company profile, Sign out (authenticated)
-- Role-aware links based on candidate/employer contexts
+- **Column-level privileges**: Table-level `UPDATE` on `organizations` revoked from `authenticated`; column-level `UPDATE` granted only for editable fields (`name`, `slug`, `website`, `description`, `logo_url`, `industry`, `company_size`, `headquarters`). Protected columns (`created_by`, `verification_status`, `id`, `created_at`, `updated_at`) have no UPDATE grant.
+- **Trigger guard**: `org_protected_columns_guard` raises exception (P0010/P0011) on any attempt to modify `verification_status` or `created_by`.
+- **RLS recursion fix**: `is_organization_owner()` changed to `SECURITY DEFINER` with `search_path = ''` to bypass RLS on `organization_members`; `organization_members_select_owner` policy now calls this helper instead of self-referencing subquery.
+- `organizations_select_member` and `organizations_update_owner` policies verified to not cause recursive RLS evaluation (they query `organization_members` without self-reference).
+- Privilege verification checks included in migration as commented `DO` block for manual verification.
 
 ### Verification performed
 

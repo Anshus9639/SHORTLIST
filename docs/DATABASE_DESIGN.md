@@ -158,12 +158,23 @@ Returns: uuid (organization ID)
 
 ### is_organization_owner(p_organization_id)
 
-`SECURITY INVOKER`, `search_path = ''`.
+`SECURITY DEFINER`, `search_path = ''`, fully qualified object names.
 
 Returns: boolean
 
 - Checks if `auth.uid()` is an active owner of the organization
+- Bypasses RLS on `organization_members` to avoid recursion
 - Revoked from PUBLIC/anon, granted to authenticated
+
+### prevent_org_protected_column_update()
+
+`SECURITY DEFINER`, `search_path = ''`.
+
+Trigger function that guards `verification_status` and `created_by`
+columns on `organizations` table. Raises exception with custom error
+codes if either column is modified.
+
+Revoked from PUBLIC/anon.
 
 ## Row Level Security
 
@@ -179,31 +190,28 @@ and `authenticated`; explicit grants are provided.
 ### organizations
 
 - `authenticated`: SELECT
-- `authenticated`: UPDATE (restricted to owners via policy)
+- `authenticated`: UPDATE on permitted columns only (name, slug, website, description, logo_url, industry, company_size, headquarters)
+- Table-level UPDATE explicitly REVOKED; column-level UPDATE granted for editable columns only
 - SELECT policy: organization_id IN (user's active memberships)
 - UPDATE policy: organization_id IN (user's active owner memberships)
-- `verification_status` and `created_by` are not updatable via table policy
+- `verification_status` and `created_by` protected by:
+  1. No column-level UPDATE grant
+  2. BEFORE UPDATE trigger `org_protected_columns_guard` raises exception
+  3. RLS policy restricts UPDATE to owners only
 
 ### organization_members
 
 - `authenticated`: SELECT
 - SELECT policy: user_id = auth.uid() (own records)
-- SELECT policy: organization_id IN (user's active owner memberships)
+- SELECT policy: `public.is_organization_owner(organization_id)` (owner reads all)
 - No client INSERT/UPDATE/DELETE — managed through server actions only
+- `is_organization_owner()` is `SECURITY DEFINER` to avoid RLS recursion
 
-## Local Validation
+## Defense in Depth
 
-The migration is idempotent and uses:
-- `create table if not exists`
-- `drop ... if exists` before creating policies/triggers
-- `create or replace function` for functions
-- Constraints with `ADD CONSTRAINT` (not `ALTER TABLE` validation)
+Two layers protect `organizations.verification_status` and `organizations.created_by`:
 
-## Remote Deployment
+1. **Column-level privileges**: No UPDATE grant for `authenticated` on protected columns
+2. **Trigger guard**: `org_protected_columns_guard` raises exception (P0010/P0011) on any modification attempt
 
-1. Review migration SQL in `supabase/migrations/`
-2. Obtain founder approval
-3. Apply to `shortlist-dev` project (NOT `jobfit-ai`)
-4. Verify tables, RLS policies, and functions in Supabase dashboard
-
-**Do not run `supabase db push` automatically.** Manual application required.
+This ensures protection even if future privilege changes accidentally grant broader access.

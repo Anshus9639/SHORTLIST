@@ -597,9 +597,14 @@ create policy candidate_projects_delete_own
 -- ORGANIZATION POLICIES
 -- ============================================================================
 
--- Organizations: members can read, owners can update
+-- Organizations: members can read, owners can update permitted columns only
 grant select on table public.organizations to authenticated;
-grant update on table public.organizations to authenticated;
+grant update (
+  name, slug, website, description, logo_url, industry, company_size, headquarters
+) on table public.organizations to authenticated;
+
+-- Explicitly revoke table-level UPDATE to prevent access to protected columns
+revoke update on table public.organizations from authenticated;
 
 drop policy if exists organizations_select_member on public.organizations;
 create policy organizations_select_member
@@ -647,20 +652,47 @@ create policy organization_members_select_own
   using (user_id = (select auth.uid()));
 
 -- Organization owners can read all memberships in their organization
+-- Uses SECURITY DEFINER helper to avoid RLS recursion
 drop policy if exists organization_members_select_owner on public.organization_members;
 create policy organization_members_select_owner
   on public.organization_members
   for select
   to authenticated
-  using (
-    organization_id in (
-      select organization_id from public.organization_members
-      where user_id = (select auth.uid()) and role = 'owner' and status = 'active'
-    )
-  );
+  using (public.is_organization_owner(organization_id));
 
 -- No insert/update/delete from client - only through protected RPC
 -- (Owners can manage members through server-side actions only)
+
+-- ============================================================================
+-- DEFENSE IN DEPTH: Protected column trigger
+-- ============================================================================
+-- Prevents updates to verification_status and created_by even if RLS policy is bypassed
+-- (e.g., via service role or future privilege changes)
+
+create or replace function public.prevent_org_protected_column_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if old.verification_status is distinct from new.verification_status then
+    raise exception 'verification_status cannot be modified directly' using errcode = 'P0010';
+  end if;
+  if old.created_by is distinct from new.created_by then
+    raise exception 'created_by cannot be modified' using errcode = 'P0011';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists org_protected_columns_guard on public.organizations;
+create trigger org_protected_columns_guard
+  before update on public.organizations
+  for each row
+  execute function public.prevent_org_protected_column_update();
+
+revoke all on function public.prevent_org_protected_column_update() from public, anon;
 
 -- ============================================================================
 -- ATOMIC ORGANIZATION CREATION RPC
@@ -748,19 +780,27 @@ grant execute on function public.create_organization(text,text,text,text,text,te
 
 -- ============================================================================
 -- HELPER FUNCTION: Check if user is organization owner
+-- SECURITY DEFINER avoids RLS recursion when called from policies
 -- ============================================================================
 
 create or replace function public.is_organization_owner(p_organization_id uuid)
 returns boolean
 language plpgsql
-security invoker
+security definer
 set search_path = ''
 as $$
+declare
+  v_user_id uuid;
 begin
+  v_user_id := auth.uid();
+  if v_user_id is null then
+    return false;
+  end if;
+  
   return exists (
     select 1 from public.organization_members
     where organization_id = p_organization_id
-      and user_id = auth.uid()
+      and user_id = v_user_id
       and role = 'owner'
       and status = 'active'
   );
@@ -769,3 +809,63 @@ $$;
 
 revoke all on function public.is_organization_owner(uuid) from public, anon;
 grant execute on function public.is_organization_owner(uuid) to authenticated;
+
+-- ============================================================================
+-- PRIVILEGE VERIFICATION CHECKS
+-- These assertions verify the intended privilege configuration.
+-- Run manually in SQL editor after migration to confirm.
+-- ============================================================================
+
+-- DO $$
+-- BEGIN
+--   -- Table-level UPDATE should NOT be granted
+--   IF has_table_privilege('authenticated', 'public.organizations', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated should not have table-level UPDATE on organizations';
+--   END IF;
+--
+--   -- Column-level UPDATE should be granted for editable columns
+--   IF NOT has_column_privilege('authenticated', 'public.organizations', 'name', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated missing UPDATE on organizations.name';
+--   END IF;
+--   IF NOT has_column_privilege('authenticated', 'public.organizations', 'slug', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated missing UPDATE on organizations.slug';
+--   END IF;
+--   IF NOT has_column_privilege('authenticated', 'public.organizations', 'website', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated missing UPDATE on organizations.website';
+--   END IF;
+--   IF NOT has_column_privilege('authenticated', 'public.organizations', 'description', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated missing UPDATE on organizations.description';
+--   END IF;
+--   IF NOT has_column_privilege('authenticated', 'public.organizations', 'logo_url', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated missing UPDATE on organizations.logo_url';
+--   END IF;
+--   IF NOT has_column_privilege('authenticated', 'public.organizations', 'industry', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated missing UPDATE on organizations.industry';
+--   END IF;
+--   IF NOT has_column_privilege('authenticated', 'public.organizations', 'company_size', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated missing UPDATE on organizations.company_size';
+--   END IF;
+--   IF NOT has_column_privilege('authenticated', 'public.organizations', 'headquarters', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated missing UPDATE on organizations.headquarters';
+--   END IF;
+--
+--   -- Protected columns should NOT have UPDATE
+--   IF has_column_privilege('authenticated', 'public.organizations', 'created_by', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated should not have UPDATE on organizations.created_by';
+--   END IF;
+--   IF has_column_privilege('authenticated', 'public.organizations', 'verification_status', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated should not have UPDATE on organizations.verification_status';
+--   END IF;
+--   IF has_column_privilege('authenticated', 'public.organizations', 'id', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated should not have UPDATE on organizations.id';
+--   END IF;
+--   IF has_column_privilege('authenticated', 'public.organizations', 'created_at', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated should not have UPDATE on organizations.created_at';
+--   END IF;
+--   IF has_column_privilege('authenticated', 'public.organizations', 'updated_at', 'UPDATE') THEN
+--     RAISE EXCEPTION 'authenticated should not have UPDATE on organizations.updated_at';
+--   END IF;
+--
+--   RAISE NOTICE 'All privilege checks passed';
+-- END;
+-- $$;
