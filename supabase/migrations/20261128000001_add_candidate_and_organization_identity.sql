@@ -328,6 +328,39 @@ create index if not exists organization_members_organization_id_idx
   on public.organization_members (organization_id);
 
 -- ============================================================================
+-- HELPER FUNCTION: Check if user is organization owner
+-- Created BEFORE policies that reference it to avoid "function does not exist" error
+-- SECURITY DEFINER avoids RLS recursion when called from policies
+-- ============================================================================
+
+create or replace function public.is_organization_owner(p_organization_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user_id uuid;
+begin
+  v_user_id := auth.uid();
+  if v_user_id is null then
+    return false;
+  end if;
+  
+  return exists (
+    select 1 from public.organization_members
+    where organization_id = p_organization_id
+      and user_id = v_user_id
+      and role = 'owner'
+      and status = 'active'
+  );
+end;
+$$;
+
+revoke all on function public.is_organization_owner(uuid) from public, anon;
+grant execute on function public.is_organization_owner(uuid) to authenticated;
+
+-- ============================================================================
 -- ROW LEVEL SECURITY
 -- ============================================================================
 
@@ -777,38 +810,6 @@ $$;
 
 revoke all on function public.create_organization(text,text,text,text,text,text,text,text) from public, anon;
 grant execute on function public.create_organization(text,text,text,text,text,text,text,text) to authenticated;
-
--- ============================================================================
--- HELPER FUNCTION: Check if user is organization owner
--- SECURITY DEFINER avoids RLS recursion when called from policies
--- ============================================================================
-
-create or replace function public.is_organization_owner(p_organization_id uuid)
-returns boolean
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_user_id uuid;
-begin
-  v_user_id := auth.uid();
-  if v_user_id is null then
-    return false;
-  end if;
-  
-  return exists (
-    select 1 from public.organization_members
-    where organization_id = p_organization_id
-      and user_id = v_user_id
-      and role = 'owner'
-      and status = 'active'
-  );
-end;
-$$;
-
-revoke all on function public.is_organization_owner(uuid) from public, anon;
-grant execute on function public.is_organization_owner(uuid) to authenticated;
 
 -- ============================================================================
 -- PRIVILEGE VERIFICATION CHECKS
